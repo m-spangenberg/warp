@@ -634,7 +634,7 @@
         <div class="settings-divider" aria-hidden="true"></div>
 
         <div class="settings-section settings-meta">
-            <span class="version-tag" id="versionTag" title="Version">v0.1.0</span>
+            <span class="version-tag" id="versionTag" title="Version">v0.4.1</span>
             <button class="reset-btn" id="resetBtn" title="Reset all settings to defaults">Reset</button>
         </div>
     </div>
@@ -658,7 +658,7 @@
         import { ONE_SHOTS } from './sounds/one-shots.js';
 
         // Release version - keep in sync with CHANGELOG.md
-        const APP_VERSION = '0.4.0';
+        const APP_VERSION = '0.4.1';
 
         const canvas = document.getElementById('warpCanvas');
         const ctx = canvas.getContext('2d');
@@ -789,6 +789,10 @@
             if (reactive && state.starfield.edgeGlow > 0) {
                 const glow = state.starfield.edgeGlow * (1 + 0.35 * (reactive.hum * 2 - 1));
                 edgeGlowEl.style.opacity = Math.max(0, Math.min(1, glow));
+            } else {
+                // Not modulating: restore the slider value, or the last
+                // animated value would stay frozen on screen.
+                edgeGlowEl.style.opacity = state.starfield.edgeGlow;
             }
 
             ctx.fillStyle = showTrails ? 'rgba(0, 0, 0, 0.25)' : '#000000';
@@ -827,23 +831,39 @@
             };
         }
 
+        // Reset any field that is missing, wrong-typed, or out of range to
+        // its default. Stored settings are untrusted input: leaving a bad
+        // value in place (e.g. master: "loud") used to throw inside the
+        // audio graph and freeze the starfield on NaN.
         function sanitize(s) {
+            const d = defaultState();
             const sf = s.starfield;
             const so = s.sound;
-            const cSpeed = clampNum(sf.speed, 1, 20); if (cSpeed !== null) sf.speed = cSpeed;
-            const cCount = clampNum(sf.count, 100, 2000); if (cCount !== null) sf.count = cCount;
-            const cAberr = clampNum(sf.aberration, 0, 1); if (cAberr !== null) sf.aberration = cAberr;
-            const cGlow = clampNum(sf.edgeGlow, 0, 1); if (cGlow !== null) sf.edgeGlow = cGlow;
-            const cMaster = clampNum(so.master, 0, 1); if (cMaster !== null) so.master = cMaster;
-            const cDup = clampNum(so.phaseDup, 0, 4); if (cDup !== null) so.phaseDup = Math.round(cDup);
-            const cWidth = clampNum(so.width, 0, 1); if (cWidth !== null) so.width = cWidth;
-            const cRev = clampNum(so.reverb, 0, 1); if (cRev !== null) so.reverb = cRev;
-            const cChor = clampNum(so.chorus, 0, 1); if (cChor !== null) so.chorus = cChor;
-            so.reactive = !!so.reactive;
+            const num = (v, min, max, fallback) => {
+                const c = clampNum(v, min, max);
+                return c === null ? fallback : c;
+            };
+            sf.speed = num(sf.speed, 1, 20, d.starfield.speed);
+            sf.count = num(sf.count, 100, 2000, d.starfield.count);
+            sf.aberration = num(sf.aberration, 0, 1, d.starfield.aberration);
+            sf.edgeGlow = num(sf.edgeGlow, 0, 1, d.starfield.edgeGlow);
+            sf.trails = typeof sf.trails === 'boolean' ? sf.trails : d.starfield.trails;
+            sf.rearView = typeof sf.rearView === 'boolean' ? sf.rearView : d.starfield.rearView;
+            so.master = num(so.master, 0, 1, d.sound.master);
+            so.phaseDup = Math.round(num(so.phaseDup, 0, 4, d.sound.phaseDup));
+            so.width = num(so.width, 0, 1, d.sound.width);
+            so.reverb = num(so.reverb, 0, 1, d.sound.reverb);
+            so.chorus = num(so.chorus, 0, 1, d.sound.chorus);
+            so.enabled = typeof so.enabled === 'boolean' ? so.enabled : d.sound.enabled;
+            so.reactive = typeof so.reactive === 'boolean' ? so.reactive : d.sound.reactive;
+            const validWarp = ['custom', ...WARP_PRESETS.map((p) => p.id)];
+            if (!validWarp.includes(s.warp)) s.warp = d.warp;
             // Standby: keep only a well-formed fade descriptor, else null.
             const sb = so.standby;
             if (sb && typeof sb === 'object') {
-                const sbMin = clampNum(sb.minutes, 1, 600);
+                // Only the chip choices are valid stored values (inlined:
+                // STANDBY_CHOICES is declared later in the module).
+                const sbMin = [25, 50, 100].includes(sb.minutes) ? sb.minutes : null;
                 const sbAt = clampNum(sb.startedAt, 0, Date.now() + 3600000);
                 const sbFrom = clampNum(sb.from, 0, 1);
                 so.standby = (sbMin !== null && sbAt !== null && sbFrom !== null)
@@ -859,7 +879,7 @@
                 const layer = s.layers[layerId];
                 if (!layer) return false;
                 for (const [key, value] of Object.entries(values)) {
-                    if (Math.abs(layer[key] - value) > 1e-9) return false;
+                    if (typeof layer[key] !== 'number' || Math.abs(layer[key] - value) > 1e-9) return false;
                 }
             }
             return true;
@@ -896,12 +916,16 @@
         }
 
         function mergeV2(s, raw) {
-            Object.assign(s.starfield, raw.starfield || {});
-            Object.assign(s.sound, raw.sound || {});
+            if (raw.starfield && typeof raw.starfield === 'object' && !Array.isArray(raw.starfield)) {
+                Object.assign(s.starfield, raw.starfield);
+            }
+            if (raw.sound && typeof raw.sound === 'object' && !Array.isArray(raw.sound)) {
+                Object.assign(s.sound, raw.sound);
+            }
             if (typeof raw.warp === 'string') s.warp = raw.warp;
-            const rawLayers = raw.layers || {};
+            const rawLayers = (raw.layers && typeof raw.layers === 'object' && !Array.isArray(raw.layers)) ? raw.layers : {};
             for (const def of SOUND_BANK) {
-                const saved = rawLayers[def.id] || {};
+                const saved = (rawLayers[def.id] && typeof rawLayers[def.id] === 'object') ? rawLayers[def.id] : {};
                 const layer = s.layers[def.id];
                 if (typeof saved.enabled === 'boolean') layer.enabled = saved.enabled;
                 for (const p of def.params) {
@@ -1001,7 +1025,9 @@
 
         // Single entry point for "sound should be on now" (gesture handlers).
         function startSynthesizer() {
-            if (!audioCtx) {
+            if (!audioCtx || !engine) {
+                // Rebuild if a previous engine construction failed, rather
+                // than resuming a context that has no graph behind it.
                 initSynthesizer();
             } else if (audioCtx.state !== 'running') {
                 ensureAudioRunning();
@@ -1014,11 +1040,13 @@
             // Bluetooth, screen state). Pinning the context to one rate
             // avoids the internal resampling that produces the crackle;
             // fall back to the device default if the browser rejects it.
-            const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-            try {
-                audioCtx = new AudioContextClass({ sampleRate: 44100 });
-            } catch (err) {
-                audioCtx = new AudioContextClass();
+            if (!audioCtx) {
+                const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                try {
+                    audioCtx = new AudioContextClass({ sampleRate: 44100 });
+                } catch (err) {
+                    audioCtx = new AudioContextClass();
+                }
             }
 
             // Some mobile browsers (notably iOS Safari) create the context
@@ -1046,14 +1074,23 @@
             };
 
             // The engine builds the whole graph (effects chain + every bank
-            // layer) from the current state snapshot.
-            engine = new WarpEngine(audioCtx, {
-                master: state.sound.master,
-                fx: { width: state.sound.width, reverb: state.sound.reverb, chorus: state.sound.chorus },
-                layers: state.layers,
-                egg: state.egg, // live reference: egg toggles re-gate the layers
-            });
-            engine.setInstanceCount(1 + state.sound.phaseDup);
+            // layer) from the current state snapshot. Clamp at the boundary
+            // too: a non-finite gain value throws inside the graph, and a
+            // failed build must leave engine null so the next gesture retries.
+            const clamp01 = (v, fallback) => (typeof v === 'number' && Number.isFinite(v)) ? Math.min(1, Math.max(0, v)) : fallback;
+            try {
+                engine = new WarpEngine(audioCtx, {
+                    master: clamp01(state.sound.master, 0.3),
+                    fx: { width: clamp01(state.sound.width, 0.8), reverb: clamp01(state.sound.reverb, 1), chorus: clamp01(state.sound.chorus, 0.8) },
+                    layers: state.layers,
+                    egg: state.egg, // live reference: egg toggles re-gate the layers
+                });
+            } catch (err) {
+                engine = null;
+                console.warn('Engine build failed:', err);
+                return;
+            }
+            engine.setInstanceCount(1 + (Number.isFinite(state.sound.phaseDup) ? Math.round(Math.min(4, Math.max(0, state.sound.phaseDup))) : 0));
             reconcileStandby(); // re-anchor a persisted standby fade
         }
 
@@ -1071,6 +1108,9 @@
                 engine.setLayerEnabled(def.id, st.enabled);
                 for (const p of def.params) engine.setLayerValue(def.id, p.key, st[p.key] ?? p.def);
             }
+            // Pushing the slider master would silently cancel a standby
+            // fade; re-anchor it so the fade resumes from wall-clock time.
+            if (state.sound.standby) reconcileStandby();
         }
 
         // --- The ship answers: one-shots (proximity ping, LCARS console) ---
@@ -1160,9 +1200,15 @@
             return state.sound.master;
         }
 
+        let standbyTimer = null;
+        function clearStandbyTimer() {
+            if (standbyTimer !== null) { clearTimeout(standbyTimer); standbyTimer = null; }
+        }
+
         function selectStandby(minutes) {
             if (minutes === 0) {
                 if (!state.sound.standby) return;
+                clearStandbyTimer();
                 state.sound.standby = null;
                 if (engine) engine.setMasterVolume(state.sound.master); // back to the user's level
                 syncStandbyChips();
@@ -1184,12 +1230,17 @@
             const total = sb.minutes * 60;
             const remaining = total - (Date.now() - sb.startedAt) / 1000;
             if (remaining <= 0) {
+                clearStandbyTimer();
                 if (engine) engine.setMasterNow(0);
                 state.sound.standby = null;
                 syncStandbyChips();
                 saveSettings();
                 return;
             }
+            // Fire reconcile again exactly at completion so the state and
+            // display clear on time, instead of waiting for the 15 s poll.
+            clearStandbyTimer();
+            standbyTimer = setTimeout(reconcileStandby, Math.max(0, remaining * 1000) + 50);
             const level = sb.from * (remaining / total);
             if (engine && audioCtx && audioCtx.state === 'running') {
                 engine.setMasterNow(level);
@@ -1287,6 +1338,7 @@
             const val = state.sound.master = parseFloat(e.target.value);
             // Moving the master takes the wheel away from a standby fade.
             if (state.sound.standby) {
+                clearStandbyTimer();
                 state.sound.standby = null;
                 syncStandbyChips();
             }
@@ -1532,6 +1584,7 @@
                 localStorage.removeItem(SETTINGS_KEY_V1);
             } catch (e) {}
             const fresh = defaultState();
+            clearStandbyTimer();
             Object.assign(state.starfield, fresh.starfield);
             Object.assign(state.sound, fresh.sound);
             state.warp = fresh.warp;
@@ -1588,9 +1641,13 @@
             const entries = [];
             for (const block of text.split(/\n\s*\n/)) {
                 const lines = block.split('\n').map((l) => l.trim()).filter(Boolean);
-                if (!lines.length || !lines[0]) continue;
-                const attr = lines.length > 1 && lines[1].startsWith('—') ? lines[1].slice(1).trim() : '';
-                entries.push({ quote: lines[0], attr });
+                if (!lines.length) continue;
+                // Attribution is the line starting with "—"; any lines
+                // before it are the quote, joined so wrapped text survives.
+                const attrIdx = lines.findIndex((l) => l.startsWith('—'));
+                const quoteLines = attrIdx > 0 ? lines.slice(0, attrIdx) : [lines[0]];
+                const attr = attrIdx >= 0 ? lines[attrIdx].slice(1).trim() : '';
+                entries.push({ quote: quoteLines.join(' '), attr });
             }
             return entries;
         }

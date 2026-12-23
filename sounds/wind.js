@@ -33,7 +33,9 @@ export default {
     const freqMod = ctx.createGain();
     freqMod.gain.setValueAtTime(75 * v.pitch, now);
     const gainMod = ctx.createGain();
-    gainMod.gain.setValueAtTime(0.12, now);
+    // Scale depth with volume (0.12 at the 0.28 default) so low volumes
+    // do not dip the gain negative and phase-invert.
+    gainMod.gain.setValueAtTime(v.volume * 0.43, now);
 
     lfo.connect(freqMod);
     freqMod.connect(filter.frequency);
@@ -49,7 +51,7 @@ export default {
     return {
       update(key, value) {
         const t = ctx.currentTime;
-        if (key === 'volume') gain.gain.setValueAtTime(value, t);
+        if (key === 'volume') { gain.gain.setValueAtTime(value, t); gainMod.gain.setValueAtTime(value * 0.43, t); }
         if (key === 'pitch') {
           filter.frequency.setValueAtTime(160 * value, t);
           freqMod.gain.setValueAtTime(75 * value, t);

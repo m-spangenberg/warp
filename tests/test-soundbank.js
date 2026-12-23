@@ -1,7 +1,7 @@
 // Sound bank suite: modular layer registry, auto-generated panel rows,
 // warp factor presets (incl. Impulse), the hidden Collective egg,
 // Counselor's Corner quotes, and warp.settings.v1 -> v2 migration.
-const { BASE, launch, trackErrors } = require('./common.js');
+const { BASE, launch, trackErrors, check, checkNoErrors } = require('./common.js');
 
 async function main() {
   const browser = await launch();
@@ -289,8 +289,121 @@ async function main() {
   await new Promise((r) => setTimeout(r, 300));
   results.beepWarpPreset = await page.evaluate((before) => window.__warp.beeps - before, beepsAfterOpen);
 
+  // 16. Reactive glow resets when reactive is switched off (no frozen
+  //     modulated opacity left on the overlay).
+  {
+    const open = await page.evaluate(() => document.querySelector('.settings').classList.contains('open'));
+    if (!open) { await page.click('#panelToggle'); await new Promise((r) => setTimeout(r, 400)); }
+    await page.evaluate(() => {
+      const s = document.getElementById('edgeGlowRange');
+      s.value = '0.6';
+      s.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await new Promise((r) => setTimeout(r, 600));
+    const whileOn = await page.evaluate(() => document.getElementById('edgeGlow').style.opacity);
+    await page.click('#reactiveToggle');
+    await new Promise((r) => setTimeout(r, 500));
+    results.reactiveGlowReset = await page.evaluate((whileOn) => ({
+      whileOn,
+      afterOff: document.getElementById('edgeGlow').style.opacity,
+      reactive: window.__warp.state.sound.reactive,
+    }), whileOn);
+  }
+
+  // 17. Standby completes on its own: no manual tickStandby() — the
+  //     completion timer must clear state and display within ~a second
+  //     of the fade ending.
+  await page.evaluate(() => window.__warp.selectStandby(0.05));
+  await new Promise((r) => setTimeout(r, 3700));
+  results.standbyAutoComplete = await page.evaluate(() => ({
+    standby: window.__warp.state.sound.standby,
+    master: window.__warp.engine.master.gain.value,
+    display: document.getElementById('standbyDisplay').textContent,
+  }));
+  await page.evaluate(() => {
+    const s = document.getElementById('masterRange');
+    s.value = '0.3';
+    s.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await new Promise((r) => setTimeout(r, 300));
+
+  // 18. Corrupt stored settings are reset to defaults, not trusted:
+  //     wrong-typed values must not NaN the starfield or kill the engine.
+  {
+    const p2 = await browser.newPage();
+    const p2Errors = trackErrors(p2);
+    await p2.setViewport({ width: 1280, height: 800 });
+    await p2.goto(BASE + '?debug=1', { waitUntil: 'networkidle0' });
+    await new Promise((r) => setTimeout(r, 500));
+    await p2.evaluate(() => localStorage.setItem('warp.settings.v2', JSON.stringify({
+      v: 2,
+      starfield: { speed: 'abc', count: 99999, trails: 'yes', aberration: 5, edgeGlow: 'high' },
+      sound: { enabled: 'yes', master: 'loud', phaseDup: 99, width: 'wide' },
+      warp: 'warp-99',
+      layers: {}, egg: {},
+    })));
+    await p2.reload({ waitUntil: 'networkidle0' });
+    await new Promise((r) => setTimeout(r, 600));
+    results.corruptSettings = await p2.evaluate(() => ({
+      speed: window.__warp.state.starfield.speed,
+      count: window.__warp.state.starfield.count,
+      trails: window.__warp.state.starfield.trails,
+      aberration: window.__warp.state.starfield.aberration,
+      edgeGlow: window.__warp.state.starfield.edgeGlow,
+      enabled: window.__warp.state.sound.enabled,
+      master: window.__warp.state.sound.master,
+      phaseDup: window.__warp.state.sound.phaseDup,
+      width: window.__warp.state.sound.width,
+      warp: window.__warp.state.warp,
+      allStarsFinite: window.__warp.stars.every((s) => Number.isFinite(s.z)),
+    }));
+    await p2.click('#panelToggle');
+    await new Promise((r) => setTimeout(r, 400));
+    await p2.click('#soundToggle');
+    await new Promise((r) => setTimeout(r, 600));
+    results.corruptSettingsEngine = await p2.evaluate(() => ({
+      engineExists: !!window.__warp.engine,
+      master: window.__warp.engine ? window.__warp.engine.master.gain.value : null,
+    }));
+    results.corruptSettingsErrors = p2Errors;
+    await p2.close();
+  }
+
   results.errors = errors;
   await browser.close();
+
+  checkNoErrors(results.errors, 'soundbank');
+  checkNoErrors(results.corruptSettingsErrors, 'corrupt-settings page');
+  check(results.bank.length === 8 && results.bank.every((l) => l.buildIsFn && l.hasFlavor), 'bank has 8 self-describing layers');
+  check(results.layerRows.rows.length === 7 && results.layerRows.borgRowPresent === false, 'non-egg layers get rows, borg stays hidden');
+  check(results.defaultWarp.state === 'warp-4' && results.defaultWarp.chipActive, 'default warp is Warp 4');
+  check(results.layerToggle.ariaChecked === 'false' && results.layerToggle.stateEnabled === false && results.layerToggle.stored === false, 'layer toggle flips state and persists');
+  check(results.submenuOpen.hidden === false && results.submenuOpen.sliders.length === 2, 'layer sub-menu opens with sliders');
+  check(results.submenuTweak.stateVolume === 0.5 && results.submenuTweak.warp === 'custom' && !results.submenuTweak.chipStillActive, 'manual tweak drops warp to Custom');
+  check(results.impulsePreset.warp === 'impulse' && results.impulsePreset.coreHum.volume === 0.2 && results.impulsePreset.pulseSpeed === 0.15, 'Impulse preset re-tunes the bank');
+  check(results.counselor.visible && results.counselor.quote.length > 0, 'Counselor\'s Corner renders a quote');
+  check(results.borgOn.bodyBorg && results.borgOn.egg && results.borgOn.storedEgg && results.borgOn.rowPresent, 'borg egg unlocks the Collective layer');
+  check(!results.borgOff.bodyBorg && !results.borgOff.rowPresent, 'borg egg toggles back off');
+  check(results.v1Migration.starfield.speed === 9 && results.v1Migration.starfield.count === 1200 && results.v1Migration.cooling.volume === 0.4 && results.v1Migration.sound.enabled === true, 'v1 settings migrate to v2');
+  check(results.engineBuilt.engineExists && results.engineBuilt.instances === 1 && results.engineBuilt.borgGateWithEggOff === 0, 'engine builds on first gesture, borg gate silent while egg off');
+  check(results.masterOffStaysOff.ctxState !== 'running' && !results.masterOffStaysOff.toggleOn, 'master off stays off');
+  check(results.reactiveDefault.state === false && !results.reactiveDefault.toggleActive, 'reactive defaults off');
+  check(results.reactiveSoundOff.frozen === true, 'reactive values frozen while sound is off');
+  check(results.reactiveModulated.humRange > 0.01 && results.reactiveModulated.pulseRange > 0.01 && results.reactiveModulated.streakInBand, 'reactive modulates while sound runs');
+  check(results.reactivePersisted.stored === true && results.reactivePersisted.state === true, 'reactive persists');
+  check(results.proximityPing.fired === 1, 'five taps fire exactly one proximity ping');
+  check(results.standbyActive.standby && results.standbyActive.masterFading && results.standbyActive.display !== '—', 'standby fade starts and displays');
+  check(results.standbyDone.standby === null && results.standbyDone.master === 0 && results.standbyDone.display === '—', 'standby completes and clears');
+  check(Math.abs(results.masterRestored.master - 0.3) < 1e-6 && results.masterRestored.standby === null, 'master slider restores volume and takes the wheel back: ' + JSON.stringify(results.masterRestored));
+  check(results.standby25.chip25 && results.standby25.standby && results.standby25.standby.minutes === 25, '25m standby arms and shows on the chip');
+  check(results.standbyOff.standby === null && results.standbyOff.chipOff && Math.abs(results.standbyOff.master - 0.3) < 1e-6, 'standby Off restores the master level');
+  check(results.beepPanelOpen >= 1 && results.beepWarpPreset >= 1, 'panel open and warp preset beep');
+  check(results.reactiveGlowReset.reactive === false && Math.abs(Number(results.reactiveGlowReset.afterOff) - 0.6) < 0.01, 'edge glow resets to the slider value when reactive turns off');
+  check(results.standbyAutoComplete.standby === null && results.standbyAutoComplete.master === 0 && results.standbyAutoComplete.display === '—', 'standby completes without a manual tick');
+  const c = results.corruptSettings;
+  check(c.speed === 15 && c.count === 2000 && c.trails === false && c.aberration === 1 && c.edgeGlow === 0 && c.enabled === false && c.master === 0.3 && c.phaseDup === 4 && c.width === 0.8 && c.warp === 'warp-4' && c.allStarsFinite, 'corrupt settings reset to defaults: ' + JSON.stringify(c));
+  check(results.corruptSettingsEngine.engineExists && Math.abs(results.corruptSettingsEngine.master - 0.3) < 1e-6, 'engine builds cleanly after corrupt settings');
+
   console.log(JSON.stringify(results, null, 2));
 }
 

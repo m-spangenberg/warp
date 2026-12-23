@@ -18,7 +18,7 @@ python3 -m http.server 8080   # or: npx serve .
 
 ## Running the Tests
 
-Headless Chrome tests live in [`tests/`](tests/README.md) and cover the service worker, offline mode, install CTA, control panel, visual effects, and settings persistence. They require Node.js and a Chrome/Chromium binary (see `tests/README.md` for environment variables):
+Headless Chrome tests live in [`tests/`](tests/README.md) and cover the service worker, offline mode, install CTA, control panel, visual effects, settings persistence, and the sound bank (presets, reactive visuals, standby timer). They require Node.js and a Chrome/Chromium binary (see `tests/README.md` for environment variables):
 
 ```sh
 cd tests
@@ -38,7 +38,11 @@ sounds/
   pulse.js
   wind.js
   cooling.js
+  deflector.js
+  comms.js
+  reactor.js
   borg.js       the hidden one - tune away
+  one-shots.js  one-shot builders (ping, console beeps) - not bank layers
   bank.js       registry: import the layer, add it to SOUND_BANK
   engine.js     builds the Web Audio graph from the bank (don't touch)
   noise.js      shared pink-noise buffer

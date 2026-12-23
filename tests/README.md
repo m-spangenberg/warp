@@ -1,13 +1,15 @@
 # Warp test suite
 
 Headless Chrome tests that verify the app's behavior end-to-end. Each suite
-prints a JSON result object; screenshots land in `.shots/` at the repo root.
+asserts on its collected results (a failure throws and `run.js` exits 1);
+screenshots land in `.shots/` at the repo root.
 
 | Suite | Covers |
 |---|---|
 | `test-core.js` | Service worker + offline mode, install CTA (show/dismiss/persist), control panel (open/close via the corner icon, progressive reveal), mobile sheet layout |
 | `test-effects.js` | Aberration slider (pixel-level fringe check), edge glow overlay, high-DPI canvas scaling |
 | `test-settings.js` | Settings persistence (save/restore/reset), version tag, toggle accessibility (ARIA + keyboard) |
+| `test-soundbank.js` | Sound bank registry, warp presets, egg, quotes, v1→v2 migration, reactive visuals, standby fade lifecycle, proximity ping, console beeps, corrupt-settings recovery |
 
 ## Run
 

@@ -1,9 +1,9 @@
 /* Warp service worker — makes the app installable and fully offline. */
 
-/* Bump the version when CORE_ASSETS gains/loses files so existing installs
-   refresh their precache. (Content-only changes are picked up automatically
-   for navigation; assets are cache-first.) */
-const CACHE_NAME = 'starfield-warp-v4';
+/* Bump the version on every release so existing installs refresh their
+   precache. Non-navigation assets are stale-while-revalidate, so content
+   changes also reach installs without a version bump. */
+const CACHE_NAME = 'starfield-warp-v5';
 
 /* Everything the app needs to run with zero network. */
 const CORE_ASSETS = [
@@ -77,17 +77,21 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  /* Other same-origin assets: cache-first, then network (and cache it). */
+  /* Other same-origin assets: stale-while-revalidate — serve the cache
+     immediately for offline use, but refresh it from the network in the
+     background so content fixes reach existing installs. */
   event.respondWith(
     caches.match(request).then((cached) => {
-      if (cached) return cached;
-      return fetch(request).then((response) => {
-        if (response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-        }
-        return response;
-      });
+      const network = fetch(request)
+        .then((response) => {
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(() => cached);
+      return cached || network;
     })
   );
 });

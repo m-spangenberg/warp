@@ -1,6 +1,6 @@
 // Core regression suite: service worker + offline, install CTA,
 // control panel (open/close/peek), mobile sheet layout.
-const { BASE, SHOTS, launch, trackErrors } = require('./common.js');
+const { BASE, SHOTS, launch, trackErrors, check, checkNoErrors } = require('./common.js');
 
 async function newPage(browser, { width, height, mobile }) {
   const page = await browser.newPage();
@@ -196,6 +196,24 @@ async function main() {
   }
 
   await browser.close();
+
+  checkNoErrors(results.mobile_errors, 'mobile');
+  checkNoErrors(results.desktop_errors, 'desktop');
+  check(typeof results.mobile_sw === 'string' && results.mobile_sw !== 'none' && results.mobile_sw !== 'unsupported', 'service worker registered on mobile');
+  check(results.mobile_panel_init.panelOpacity === '0' && results.mobile_panel_init.panelPointerEvents === 'none', 'panel hidden initially on mobile');
+  check(results.mobile_panel_open.hasOpen && results.mobile_panel_open.opacity === '1', 'panel opens on mobile');
+  check(results.mobile_panel_box.width <= 375 && results.mobile_panel_box.height < 812, 'mobile panel is a compact sheet');
+  check(results.mobile_panel_layout.scrollable && results.mobile_panel_layout.overflowY !== 'visible', 'mobile panel is scrollable');
+  check(results.mobile_cta.visible && Math.round(results.mobile_cta.bottom) <= 812, 'install CTA appears on mobile');
+  check(!results.mobile_cta_dismissed.visible && results.mobile_cta_dismissed.dismissed === '1', 'CTA dismiss persists on mobile');
+  check(results.mobile_cta_stays_hidden === true, 'CTA stays hidden after reload');
+  check(results.mobile_offline.hasCanvas && results.mobile_offline.hasPanel && results.mobile_offline.hasCta, 'offline app shell loads from the service worker');
+  check(results.desktop_panel_open.hasOpen && results.desktop_panel_open.opacity === '1', 'panel opens on desktop');
+  check(results.desktop_panel_closes_via_icon === true, 'panel closes via icon on desktop');
+  check(results.desktop_panel_closes_on_outside_click === true, 'panel closes on outside click');
+  check(Number(results.desktop_icon_peek) > Number(results.desktop_icon_rest), 'panel icon peeks brighter on pointer move');
+  check(results.desktop_cta.visible && results.desktop_cta.installBtnShown, 'install CTA appears on desktop');
+
   console.log(JSON.stringify(results, null, 2));
 }
 

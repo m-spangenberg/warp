@@ -25,7 +25,9 @@ export default {
     const lfo = ctx.createOscillator();
     lfo.frequency.setValueAtTime(v.speed, now);
     const depth = ctx.createGain();
-    depth.gain.setValueAtTime(0.1, now);
+    // Scale depth with volume (0.1 at the 0.15 default) so low volumes
+    // do not dip the gain negative and phase-invert.
+    depth.gain.setValueAtTime(v.volume * 0.67, now);
 
     lfo.connect(depth);
     depth.connect(gain.gain);
@@ -37,7 +39,7 @@ export default {
     return {
       update(key, value) {
         const t = ctx.currentTime;
-        if (key === 'volume') gain.gain.setValueAtTime(value, t);
+        if (key === 'volume') { gain.gain.setValueAtTime(value, t); depth.gain.setValueAtTime(value * 0.67, t); }
         if (key === 'pitch') osc.frequency.setValueAtTime(78 * value + detune, t);
         if (key === 'speed') lfo.frequency.setValueAtTime(value, t);
       },

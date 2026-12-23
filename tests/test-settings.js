@@ -1,6 +1,6 @@
 // Settings suite: persistence (save/restore/reset, warp.settings.v2),
 // version tag, toggle accessibility (ARIA + keyboard).
-const { BASE, launch, trackErrors } = require('./common.js');
+const { BASE, launch, trackErrors, check, checkNoErrors } = require('./common.js');
 
 async function main() {
   const browser = await launch();
@@ -154,6 +154,21 @@ async function main() {
 
   results.errors = errors;
   await browser.close();
+
+  checkNoErrors(results.errors, 'settings');
+  check(/^v\d+\.\d+\.\d+$/.test(results.versionTag), 'version tag is a semver release: ' + results.versionTag);
+  check(results.initial.speed === '15' && results.initial.count === '800' && results.initial.sound === false, 'fresh profile starts at defaults with sound off');
+  check(results.afterIconClick.ariaExpanded === 'true' && results.afterIconClick.panelInert === false, 'icon opens the panel and un-inerts it');
+  check(results.toggleA11y.role === 'switch' && results.toggleA11y.tabindex === '0', 'toggles expose switch role and keyboard focus');
+  check(results.soundKeyboardToggle.active && results.soundKeyboardToggle.ariaChecked === 'true', 'Space toggles sound via keyboard');
+  check(results.afterSecondIconClick.panelInert === true, 'second icon click closes and re-inerts the panel');
+  check(results.afterReload.speed === '7' && results.afterReload.count === '1500' && results.afterReload.aberr === '0.4' && results.afterReload.glow === '0.3' && results.afterReload.reverb === '0.5' && results.afterReload.trails === true && results.afterReload.rear === true && results.afterReload.cooling === true, 'changed settings are restored after reload');
+  check(results.afterReset.speed === '15' && results.afterReset.count === '800' && results.afterReset.trails === false, 'reset restores defaults');
+  check(results.storedAfterReset === null, 'reset clears stored settings');
+  check(results.storedAfterChange === 9, 'settings are saved again after a change');
+  check(results.soundOn === true && results.soundRestored === true && results.soundAfterGesture === true, 'sound on state persists across reload and gesture');
+  check(results.iosStyleUnlock.ctxCreated && results.iosStyleUnlock.resumeCalls > 0 && results.iosStyleUnlock.toggleOn, 'iOS-style suspended context is resumed inside the first gesture');
+
   console.log(JSON.stringify(results, null, 2));
 }
 

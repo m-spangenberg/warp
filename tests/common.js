@@ -24,4 +24,16 @@ function trackErrors(page) {
   return errors;
 }
 
-module.exports = { ROOT, BASE, SHOTS, launch, trackErrors };
+// Suites collect results into an object for reporting, but must also
+// assert on them: run.js fails a suite only when main() throws, so a
+// check() failure is what turns a wrong result into a red run.
+function check(cond, msg) {
+  if (!cond) throw new Error('Assertion failed: ' + msg);
+}
+
+function checkNoErrors(errors, label) {
+  check(Array.isArray(errors) && errors.length === 0,
+    `${label} had page/console errors: ${JSON.stringify(errors)}`);
+}
+
+module.exports = { ROOT, BASE, SHOTS, launch, trackErrors, check, checkNoErrors };

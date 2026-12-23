@@ -58,6 +58,13 @@ export class WarpEngine {
     this.noiseBuffer = makePinkNoiseBuffer(ctx);
     this.reverbBuffer = makeReverbBuffer(ctx);
 
+    // Defence in depth: a non-finite gain value throws inside the audio
+    // graph, so coerce anything unusable to a safe level here too.
+    const safe = (v, fallback) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : fallback);
+    state.master = safe(state.master, 0.3);
+    state.fx.width = safe(state.fx.width, 0.8);
+    state.fx.reverb = safe(state.fx.reverb, 1);
+    state.fx.chorus = safe(state.fx.chorus, 0.8);
     this.master = ctx.createGain();
     this.master.gain.setValueAtTime(state.master, ctx.currentTime);
     this.master.connect(ctx.destination);

@@ -1,6 +1,6 @@
 // Effects suite: aberration slider (pixel-level fringe check),
 // edge glow overlay, high-DPI canvas scaling.
-const { BASE, SHOTS, launch, trackErrors } = require('./common.js');
+const { BASE, SHOTS, launch, trackErrors, check, checkNoErrors } = require('./common.js');
 
 async function setSlider(page, id, value) {
   await page.evaluate(({ id, value }) => {
@@ -127,6 +127,22 @@ async function main() {
 
   results.errors = errors;
   await browser.close();
+
+  checkNoErrors(results.errors, 'effects');
+  checkNoErrors(results.rearViewErrors, 'rear view');
+  check(results.redPixels_at0 === 0, 'no red-dominant fringe pixels at aberration 0');
+  check(results.redPixels_at100 > 0, 'aberration 100% produces red-dominant fringe pixels');
+  check(results.redPixels_reset0 === 0, 'fringe pixels gone after resetting aberration to 0');
+  check(results.aberrationDisplay === '100%', 'aberration display reads 100%');
+  check(Math.abs(Number(results.glow.opacity) - 0.6) < 0.01, 'edge glow opacity follows the slider');
+  check(results.glowDisplay === '60%', 'edge glow display reads 60%');
+  check(results.glow.pointerEvents === 'none', 'edge glow does not block pointer events');
+  check(results.glowBlocksPanel === false, 'edge glow is not on top of the panel area');
+  check(results.mobile_dpr.canvasWidth === results.mobile_dpr.innerWidth * results.mobile_dpr.dpr, 'canvas backing store scales with devicePixelRatio');
+  check(results.frontViewZ.down > results.frontViewZ.up, 'front view: majority of stars approach (z decreases)');
+  check(results.rearViewZ.up > results.rearViewZ.down, 'rear view: majority of stars recede (z increases)');
+  check(results.rearViewToggle.active && results.rearViewToggle.ariaChecked === 'true', 'rear view toggle reflects the active state');
+
   console.log(JSON.stringify(results, null, 2));
 }
 

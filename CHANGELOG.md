@@ -2,6 +2,16 @@
 
 All notable changes to Warp are documented in this file. Each version lists its changes by type: Added, Changed, Deprecated, Removed, Fixed, Security.
 
+## v0.4.1
+
+- Fixed corrupt stored settings freezing the starfield and permanently killing audio: `sanitize()` now resets missing, wrong-typed, or out-of-range fields to defaults instead of trusting them, and engine construction clamps its inputs and retries on the next gesture if a build fails.
+- Fixed the reactive edge glow staying frozen at its last modulated value after Reactive or sound was turned off; it now returns to the slider value.
+- Fixed the Standby fade taking up to 15 s to clear after reaching silence: completion is now scheduled exactly at the end of the fade.
+- Fixed warp preset changes silently cancelling an active Standby fade (the fade now re-anchors), and fixed pulse/wind LFO depths dipping the gain negative at low volumes.
+- Changed: the service worker now uses stale-while-revalidate for assets (`starfield-warp-v5`), so content updates reach existing installs.
+- Fixed Counselor's Corner dropping wrapped quote lines, and refreshed stale docs (sound list, test suite table).
+- Changed: the headless test suites now assert on their results (including corrupt-settings, glow reset, and unassisted standby completion regressions) instead of only printing them.
+
 ## v0.4.0
 
 - Added sound-reactive visuals (opt-in, default off): with the new Reactive switch, the star streaks breathe with the reactor pulse LFO and the edge glow follows the core hum. The engine integrates both on the audio clock, so the canvas moves *with* the sound instead of beside it. Off, the starfield and soundscape stay fully independent.
